@@ -1,0 +1,3 @@
+* text=auto
+# bat은 cmd가 읽으므로 CRLF로 둔다
+*.bat text eol=crlf

@@ -1,0 +1,7 @@
+{
+    "name": "K3i.BatchBuild.Editor",
+    "includePlatforms": [
+        "Editor"
+    ],
+    "autoReferenced": false
+}
