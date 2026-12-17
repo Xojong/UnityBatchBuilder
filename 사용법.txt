@@ -20,6 +20,9 @@ Unity 배치 빌드 도구 (K3i)
     첫 빌드는 오래 걸리니 퇴근 전에 돌려 두면 된다. 다음부터는 바뀐 것만 받고 빌드한다.
   - 리비전을 지정하려면 명령줄에서: 2_build.bat 123
   - Ctrl+C로 취소한다. 창을 그냥 닫으면 Unity는 뒤에서 계속 빌드한다.
+  - 끝나면(성공·실패·취소) 화면 구석에 Windows 알림이 뜬다 (앱 이름 "Windows PowerShell").
+    알림은 저절로 사라지지 않는다. "닫기"를 눌러 닫는다.
+    알림이 안 보이면 Windows 설정 > 시스템 > 알림에서 Windows PowerShell이 켜져 있는지 본다.
   - 결과: <결과 위치>\<이름>-v<버전>-<yyMMdd>-r<리비전>
   - 로그: <사본>\Logs\BatchBuild-r<리비전>-<yyMMdd-HHmm>.log
 

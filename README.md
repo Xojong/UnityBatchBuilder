@@ -20,7 +20,7 @@ Unity 배치 빌드 도구의 설계와 동작을 적은 문서다. 사용법은
 |---|---|
 | `1_setup.bat` | 대화형 설정. `tools\Setup.ps1`을 실행한다 |
 | `2_build.bat [리비전]` | 빌드. `tools\Build.ps1`을 실행한다. 인자가 없으면 최신(HEAD) |
-| `tools\Common.ps1` | 공통: 설정 읽기·쓰기, 빌드 대상 표, Unity 프로젝트·에디터·모듈 찾기, 잠김 검사, svn info |
+| `tools\Common.ps1` | 공통: 설정 읽기·쓰기, 빌드 대상 표, Unity 프로젝트·에디터·모듈 찾기, 잠김 검사, svn info, 끝 알림 |
 | `tools\Setup.ps1` | 원본·대상·사본·결과 위치·이름 다섯 가지를 묻고 `settings.json`에 저장한다 |
 | `tools\Build.ps1` | 사본 준비 → 빌드 함수 넣기 → Unity 실행·진행 표시 → 결과 |
 | `tools\Unity\K3iBatchBuild.cs` + `K3i.BatchBuild.Editor.asmdef` | Unity 안 빌드 함수. 사본에만 복사한다 |
@@ -124,6 +124,29 @@ Unity 배치 빌드 도구의 설계와 동작을 적은 문서다. 사용법은
   - 창을 그냥 닫으면 Unity는 뒤에서 계속 빌드한다.
 - 취소 여부는 반환값 대신 `$state.Cancelled`에 담는다. PowerShell 함수는 반환값에 다른 출력이 섞이기 쉽기 때문이다.
 
+### 끝 알림
+- 2_build가 끝나면 Windows 알림(토스트)을 띄운다. 콘솔이 다른 창에 가려 있어도 끝난 것을 알 수 있게 하기 위해서다.
+  - 성공·실패·Ctrl+C 취소에 모두 띄운다. 실패에는 설정 오류(svn 없음, `settings.json` 없음)도 들어간다.
+  - 제목: `빌드 완료 - <Name>`, `빌드 실패 - <Name>`, `빌드 취소 - <Name>`
+    - 설정을 읽기 전에 실패하면 `<Name>` 자리에 도구 폴더 이름을 쓴다.
+  - 본문은 두 줄까지 쓴다.
+    - 성공: `r<리비전> -> <결과 폴더>`와 총 시간
+    - 실패: 이유와 로그 경로
+    - 취소: 취소 메시지
+- 알림은 저절로 사라지지 않는다. "닫기"를 누를 때까지 화면에 남는다.
+  - `scenario="reminder"`를 쓴 결과다. reminder는 버튼이 하나는 있어야 적용되므로 시스템 닫기 버튼(`activationType="system" arguments="dismiss"`)을 넣었다.
+  - 포커스를 가져가지 않고, 빌드 창도 알림 때문에 기다리지 않는다.
+  - 화면에는 한 번에 3개까지 뜬다.
+- 알리지 않는 경우
+  - 1_setup: 사용자가 대화형으로 답하는 중이다.
+  - Watch-Process 밖에서 누른 Ctrl+C: 몇 초짜리 구간이다(`svn cleanup`·`revert`, 단계 사이). 이때는 PowerShell 기본 동작대로 스크립트가 바로 끝난다.
+- 구현 (`Common.ps1`의 `Show-Notice`, `Stop-WithError`, `Stop-Cancelled`)
+  - Windows PowerShell 5.1에서 WinRT `ToastNotificationManager`를 바로 부른다. 추가 모듈이 필요 없다.
+  - 토스트는 시작 메뉴에 등록된 앱 ID로만 뜬다. 그래서 Windows PowerShell의 앱 ID `{1AC14E77-…}\WindowsPowerShell\v1.0\powershell.exe`를 빌려 쓴다. 알림의 앱 이름이 "Windows PowerShell"로 나오는 이유다.
+  - 알릴지 말지는 `$NoticeName`으로 정한다. Build.ps1이 맨 앞에서 채운다. 1_setup은 비워 두므로 알리지 않는다.
+  - 알림이 실패해도 빌드 결과에는 영향이 없다. 콘솔에 한 줄만 남긴다.
+- 메시지 상자(MessageBox)는 쓰지 않는다. 다른 작업을 하던 중에 포커스를 빼앗기 때문이다.
+
 ## 4. 진행 표시
 
 ### 표시 칸 (창 아래 5줄을 제자리에서 고쳐 쓴다)
@@ -167,6 +190,15 @@ Build Finished, Result: Success.
 - SVN 경로(체크아웃, 업데이트, Unity 프로젝트가 아닐 때 멈춤): 별도의 테스트 환경에서 테스트했음.
 - 빌드 함수: 프로젝트의 에디터 참조로 단독 컴파일했다. 오류 없음.
 - 진행 표시, 로그 해석, Bee 게이지, Ctrl+C 취소: 별도의 테스트 환경에서 테스트했음.
+- 끝 알림 (2026-12-17). 아래 경우에 제목·본문이 맞게 떴다.
+  - 성공 알림
+  - 실제 Build.ps1에서 난 실패
+    - `settings.json` 없음: 도구 폴더 이름으로 떴다.
+    - 사본 위치에 SVN 사본이 아닌 파일이 있음
+  - SVN 체크아웃 중 Ctrl+C 취소: svn 프로세스도 남지 않았다.
+  - 모든 알림이 reminder·닫기 버튼으로 등록됐다. 35초 뒤에도 화면에 남아 있었다.
+  - 알림을 띄운 뒤 기다리지 않고 바로 끝났다.
+  - 실제 Unity 빌드가 끝나는 경로와 Unity 빌드 중 취소는 아직 안 봤다. 같은 함수를 같은 인자 형식으로 부르는 것으로 확인했다.
 
 아직 안 함
 - 빈 위치에서 사본을 새로 만드는 경로 (체크아웃 → 첫 임포트 → 빌드)
@@ -184,6 +216,14 @@ Build Finished, Result: Success.
   - Build.ps1의 함수 정의만 AST로 뽑아 숨긴 콘솔에서 불러온다.
   - 실제 Unity 로그 줄을 `Read-LogLine`에 넣고 `Show-Status`를 부른다.
   - `$Host.UI.RawUI.GetBufferContents`로 화면 버퍼를 떠서 글자와 배경색을 확인한다.
+- **끝 알림**
+  - 2_build.bat과 같은 실행 줄로 `powershell.exe`를 숨긴 콘솔로 띄운다. 실제 Build.ps1은 도구 폴더 복사본에서 실행한다.
+  - 끝난 뒤 `ToastNotificationManager.History.GetHistory(<앱 ID>)`로 새로 생긴 알림의 `<text>`·`scenario`·`<action>`을 읽어 확인한다.
+  - 취소 경로
+    - `SvnUrl`을 닿지 않는 문서용 IP(`http://192.0.2.1/...`)로 두어, svn이 연결을 기다리게 한다.
+    - 그동안 별도 프로세스가 빌드 창 콘솔에 `AttachConsole`하고 `WriteConsoleInput`으로 Ctrl+C 키를 넣는다.
+  - 남아 있는지는 35초 뒤 화면 오른쪽을 캡처해 본다.
+  - 기록이 전부 테스트 알림일 때만 `History.Clear(<앱 ID>)`로 지운다.
 - **빌드 함수 컴파일**
   - 원본의 `Library/Bee/artifacts/*.dag/Assembly-CSharp-Editor.rsp`를 복사한다.
   - `.cs`·`-refout:`·`-analyzer:`·`-generatedfilesout:`·`-additionalfile:` 줄을 빼고, `-out:`을 임시 폴더로 바꾼 뒤 `K3iBatchBuild.cs`를 더한다.

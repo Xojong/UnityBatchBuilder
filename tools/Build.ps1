@@ -4,9 +4,11 @@
 # - 빌드 함수(tools\Unity\K3iBatchBuild.cs)는 사본의 Assets\K3iBatchBuild에만 넣는다. 원본 프로젝트에는 아무것도 넣지 않는다.
 # - 진행 상황(단계·셰이더 variant 수·경과 시간·게이지)은 로그를 따라 읽어 창 아래쪽에 고쳐 쓴다.
 # - Ctrl+C = 취소 (SVN·Unity와 하위 프로세스를 끝낸다). 창을 그냥 닫으면 Unity는 뒤에서 계속 빌드한다.
+# - 끝나면(성공·실패·취소) 콘솔이 가려 있어도 알 수 있게 닫을 때까지 남는 Windows 알림을 띄운다 (Common.ps1의 Show-Notice).
 param([string]$Revision)
 . ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $env:BB_ROOT 'tools\Common.ps1'), [Text.Encoding]::UTF8)))
 
+$NoticeName = Split-Path $ToolRoot -Leaf   # 설정을 읽기 전의 실패도 도구 폴더 이름으로 알린다. 설정을 읽으면 결과 이름으로 바꾼다
 Assert-Svn
 $settings = Read-Settings
 if (-not $settings -or -not $settings.Mirror -or -not $settings.SvnUrl -or -not $Targets.Contains([string]$settings.Target)) {
@@ -15,6 +17,7 @@ if (-not $settings -or -not $settings.Mirror -or -not $settings.SvnUrl -or -not 
 $Mirror = $settings.Mirror
 $Target = $Targets[[string]$settings.Target]
 $Host.UI.RawUI.WindowTitle = "빌드: $($settings.Name)"
+if ($settings.Name) { $NoticeName = $settings.Name }
 $started = Get-Date
 
 # ----- 진행 상황 표시: 창 아래쪽 몇 줄을 제자리에서 고쳐 쓴다 -----
@@ -197,8 +200,7 @@ function Invoke-Svn([string]$stage, [string]$arguments, [int]$approxTotal) {
     Watch-Process $process $svnLog 'Read-SvnLine' $SvnEncoding
     $code = $process.ExitCode
     if ($state.Cancelled) {
-        Write-Host ('취소했습니다 ({0}). 받던 사본은 그대로 두고 다음 실행 때 이어서 받습니다.' -f (Format-Time ((Get-Date) - $started))) -ForegroundColor Yellow
-        exit 1
+        Stop-Cancelled ('취소했습니다 ({0}). 받던 사본은 그대로 두고 다음 실행 때 이어서 받습니다.' -f (Format-Time ((Get-Date) - $started)))
     }
     if ($code) {
         $state.Errors | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkYellow }
@@ -395,8 +397,7 @@ $elapsed = (Get-Date) - $started
 if ($state.Cancelled) {
     # 끝나지 않은 결과 폴더는 지운다 (이번에 새로 생긴 것만)
     if (-not $outExisted -and (Test-Path $out)) { Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue }
-    Write-Host ('취소했습니다 ({0}). 사본은 그대로 두고 다음 실행 때 이어서 씁니다.' -f (Format-Time $elapsed)) -ForegroundColor Yellow
-    exit 1
+    Stop-Cancelled ('취소했습니다 ({0}). 사본은 그대로 두고 다음 실행 때 이어서 씁니다.' -f (Format-Time $elapsed))
 }
 
 if ($process.ExitCode -ne 0 -or $state.Result -notlike 'Succeeded*') {
@@ -417,3 +418,4 @@ if ($state.Shaders) {
     Write-Host ('      셰이더 {0:N0}개  |  패스 {1:N0}  |  variant 컴파일 {2:N0}  |  캐시에서 {3:N0}' -f $state.Shaders, $state.Passes, $state.Variants, $state.CacheHits)
 }
 Write-Host ('완료: r{0} -> {1} (총 {2})' -f $rev, $out, (Format-Time $elapsed)) -ForegroundColor Green
+Show-Notice "빌드 완료 - $NoticeName" ("r{0} -> {1}`n총 {2}" -f $rev, $out, (Format-Time $elapsed))

@@ -12,10 +12,40 @@ $Targets = [ordered]@{
     'iOS'     = @{ Arg = 'iOS';     Module = 'iOSSupport';               Suffix = 'iOS';     Unity = 'iOS';                 Label = 'iOS (Xcode 프로젝트까지)' }
 }
 
+# 끝 알림에 쓰는 빌드 이름. Build.ps1이 맨 앞에서 채운다. 비어 있으면(1_setup) 알리지 않는다
+$NoticeName = ''
+
 function Stop-WithError([string]$message) {
     Write-Host ''
     Write-Host "실패: $message" -ForegroundColor Red
+    if ($NoticeName) { Show-Notice "빌드 실패 - $NoticeName" $message }
     exit 1
+}
+
+# Ctrl+C로 취소했을 때
+function Stop-Cancelled([string]$message) {
+    Write-Host $message -ForegroundColor Yellow
+    if ($NoticeName) { Show-Notice "빌드 취소 - $NoticeName" $message }
+    exit 1
+}
+
+# 빌드가 끝났음을 Windows 알림(토스트)으로 알린다. 콘솔이 가려 있어도 화면 구석에 뜬다.
+# 저절로 사라지지 않고 "닫기"를 누를 때까지 화면에 남는다 (scenario="reminder". 버튼이 하나는 있어야 적용된다).
+# 포커스를 가져가지 않고 기다리지도 않는다. 알림의 앱 이름은 "Windows PowerShell"이다 (시작 메뉴에 등록된 앱 ID를 빌려 쓴다)
+function Show-Notice([string]$title, [string]$message) {
+    try {
+        $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        # 제목 + 본문 두 줄까지. 콘솔용 들여쓰기는 뺀다
+        $lines = @($title) + @($message -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -First 2)
+        $texts = ($lines | ForEach-Object { '<text>' + [Security.SecurityElement]::Escape($_) + '</text>' }) -join ''
+        $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+        $xml.LoadXml("<toast scenario=`"reminder`"><visual><binding template=`"ToastGeneric`">$texts</binding></visual>" +
+            '<actions><action content="닫기" arguments="dismiss" activationType="system"/></actions></toast>')
+        $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+    }
+    catch { Write-Host "알림을 띄우지 못했습니다: $($_.Exception.Message)" -ForegroundColor DarkGray }
 }
 
 function Format-Time([TimeSpan]$time) {
